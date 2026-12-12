@@ -8,7 +8,7 @@ class BurnOMeter < Formula
   # releases are immutable and assets attach only at creation. Sourcing from a
   # release asset forces bottles into a second release; this way one holds all.
   url "https://github.com/devopsinside/burn-o-meter/archive/refs/tags/v0.6.10.tar.gz"
-  sha256 "75cb2b6490b3358efd90b9f783c2cd05d12b8824893d3d47b3486c44e07b9808"
+  sha256 "d7ff919de99a1597db90583cdef871daa74543cf8af0b6a4778ffafedb7e62f5"
 
   license "MIT"
 
