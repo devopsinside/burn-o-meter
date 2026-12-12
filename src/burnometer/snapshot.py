@@ -22,11 +22,20 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .analytics import aggregate, blocks, cache_efficiency, time_series
+from .analytics import (
+    Block,
+    BlockReport,
+    aggregate,
+    blocks,
+    cache_efficiency,
+    reported_window,
+    time_series,
+)
 from .clock import start_of_day, start_of_month
 from .config import burn_home
 from .models import CostBasis
@@ -38,6 +47,7 @@ __all__ = [
     "snapshot_path",
     "engine_path",
     "build_snapshot",
+    "current_window",
     "write_snapshot",
     "write_engine_pointer",
 ]
@@ -112,6 +122,39 @@ def _window_already_reset(resets_at: str | None, observed_at: str | None) -> boo
 #: are reported under "claude" (desktop app, status line) but the usage that
 #: draws on them is recorded from Claude Code's transcripts.
 _QUOTA_USAGE_PROVIDER = {"claude": "claude_code", "claude_code": "claude_code", "codex": "codex"}
+
+
+def current_window(
+    store: Store, report: BlockReport, readings: Iterable[Any], now: datetime
+) -> Block | None:
+    """The five-hour window that usage is being counted against now.
+
+    A reading of Claude's five-hour limit says when that window resets, and so
+    exactly when it opened. While that window is still open it is the window, and
+    nothing else may stand in for it: every surface pairs this with the
+    percentage, and an inferred window beside it once read "~13m left" next to
+    "resets in ~7m", over a different set of requests. If nothing on this machine
+    has used the reported window, there is no current window here - an inferred
+    one would be describing a window Claude has already closed.
+
+    Without such a reading, the window inferred from the transcripts is the best
+    there is.
+    """
+    for reading in readings:
+        if (
+            reading["provider"] != "claude"
+            or reading["window_name"] != "five_hour"
+            or reading["source"] != "exact"
+            or not reading["resets_at"]
+        ):
+            continue
+        try:
+            resets = datetime.fromisoformat(str(reading["resets_at"]).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if resets - timedelta(hours=report.window_hours) <= now < resets:
+            return reported_window(store, resets, now=now, window_hours=report.window_hours)
+    return report.current
 
 
 def _window_spend(
@@ -208,14 +251,32 @@ def build_snapshot(store: Store, *, now: datetime | None = None) -> dict[str, An
 
     today = aggregate(store, "model", since=midnight)
     window_report = blocks(store)
-    current = window_report.current
+    readings = [
+        q
+        for provider in ("claude", "codex", "claude_code")
+        for q in store.latest_quota(provider)
+        # A reading taken before its own window reset describes a window that
+        # no longer exists. Showing "0% used" from a window that has since
+        # rolled over is not stale data, it is wrong data - the current window
+        # could be at any figure at all, and we have no observation of it.
+        if not _window_already_reset(q["resets_at"], q["observed_at"])
+    ]
+    current = current_window(store, window_report, readings, now)
 
     daily = aggregate(store, "day", since=start_of_day(now, days_back=SPARKLINE_DAYS - 1))
+    # One point per day. The report has a row per day and basis, and listing
+    # those rows as they come gave a day with any unpriced usage a second entry
+    # at $0 - two values for one date, the second claiming nothing was spent.
+    # Unpriced usage has no cost to add; it stays out rather than counting as $0,
+    # and a day with nothing priced is null for the same reason.
+    per_day: dict[str, float | None] = {}
+    for row in daily.rows:
+        cost = row.totals.cost_usd
+        per_day[row.key] = (
+            per_day.get(row.key) if cost is None else (per_day.get(row.key) or 0.0) + cost
+        )
     # Oldest first, so a UI can draw it left to right without re-sorting.
-    sparkline = sorted(
-        ({"day": row.key, "cost_usd": _money(row.totals.cost_usd or 0.0)} for row in daily.rows),
-        key=lambda item: item["day"],
-    )
+    sparkline = [{"day": day, "cost_usd": _money(cost)} for day, cost in sorted(per_day.items())]
     ranges = _build_ranges(store, now)
 
     rows = [
@@ -237,45 +298,35 @@ def build_snapshot(store: Store, *, now: datetime | None = None) -> dict[str, An
     ]
 
     quotas = []
-    for provider in ("claude", "codex", "claude_code"):
-        for q in store.latest_quota(provider):
-            observed = q["observed_at"]
-            age = None
-            if observed:
-                try:
-                    age = int(
-                        (
-                            now - datetime.fromisoformat(observed.replace("Z", "+00:00"))
-                        ).total_seconds()
-                    )
-                except ValueError:
-                    age = None
-            # A reading taken before its own window reset describes a window that
-            # no longer exists. Showing "0% used" from a window that has since
-            # rolled over is not stale data, it is wrong data - the current window
-            # could be at any figure at all, and we have no observation of it.
-            if _window_already_reset(q["resets_at"], observed):
-                continue
-
-            quotas.append(
-                {
-                    "provider": q["provider"],
-                    "window": q["window_name"],
-                    "used_percent": q["used_percent"],
-                    "window_minutes": q["window_minutes"],
-                    "resets_at": q["resets_at"],
-                    "plan_type": q["plan_type"],
-                    # 'exact' means the provider reported it. Anything else is
-                    # derived by us and every surface must say so.
-                    "exact": q["source"] == "exact",
-                    "observed_at": observed,
-                    # Claude's figures are only written while the desktop app is
-                    # running, so a reading can be hours old. The UI needs the
-                    # age to avoid presenting one as current.
-                    "age_seconds": age,
-                    "spend": _window_spend(store, dict(q), current, now),
-                }
-            )
+    for q in readings:
+        observed = q["observed_at"]
+        age = None
+        if observed:
+            try:
+                age = int(
+                    (now - datetime.fromisoformat(observed.replace("Z", "+00:00"))).total_seconds()
+                )
+            except ValueError:
+                age = None
+        quotas.append(
+            {
+                "provider": q["provider"],
+                "window": q["window_name"],
+                "used_percent": q["used_percent"],
+                "window_minutes": q["window_minutes"],
+                "resets_at": q["resets_at"],
+                "plan_type": q["plan_type"],
+                # 'exact' means the provider reported it. Anything else is
+                # derived by us and every surface must say so.
+                "exact": q["source"] == "exact",
+                "observed_at": observed,
+                # Claude's figures are only written while the desktop app is
+                # running, so a reading can be hours old. The UI needs the
+                # age to avoid presenting one as current.
+                "age_seconds": age,
+                "spend": _window_spend(store, dict(q), current, now),
+            }
+        )
 
     window: dict[str, Any] | None = None
     if current is not None:
@@ -287,6 +338,9 @@ def build_snapshot(store: Store, *, now: datetime | None = None) -> dict[str, An
             "cost_usd": _money(current.cost_usd),
             "cost_basis": current.basis.value,
             "relative_to_median": window_report.relative_to_history(current),
+            # Whether the window's bounds are Claude's own or inferred from the
+            # transcripts, so a reader knows how far to trust "resets in".
+            "reset_reported": current is not window_report.current,
             # No percentage: Anthropic publishes no token limit for subscription
             # plans, so one could only be invented.
             "has_published_limit": False,

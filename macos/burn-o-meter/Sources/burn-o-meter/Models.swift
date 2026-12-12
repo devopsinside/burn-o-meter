@@ -243,6 +243,25 @@ struct WindowSpend {
     }
 }
 
+extension Quota {
+    /// What this Mac spent inside the window, for the popover row.
+    ///
+    /// This is the figure the menu bar shows beside the percentage. Without it the
+    /// popover gave no way to trace that figure: the menu bar read "28% ~$11" while
+    /// the popover's headline said "~$58.17", today's spend, and the $11 appeared
+    /// nowhere. Nil when there is nothing to say - an engine too old to report it,
+    /// or a window whose start is unknown.
+    var spendLine: String? {
+        guard reportsSpend, let spend else { return nil }
+        if spend.requests == 0 { return "nothing from this Mac in this window" }
+        let requests = "\(spend.requests) request\(spend.requests == 1 ? "" : "s")"
+        // Each basis on its own: subscription value and billed money never add up.
+        let money = spend.subtotals.map { "\($0.0.prefix)\(Format.money($0.1))" }
+        if money.isEmpty { return "\(requests) from this Mac in this window, no published rate" }
+        return (money + ["\(requests) from this Mac in this window"]).joined(separator: " · ")
+    }
+}
+
 /// A rolling usage window.
 ///
 /// Carries no `usedPercent`, and that is deliberate. Anthropic publishes no
@@ -314,6 +333,24 @@ struct Snapshot {
         quotas
             .filter { $0.usedPercent != nil && !$0.isStale }
             .min { $0.priority < $1.priority }
+    }
+
+    /// What each figure in the menu bar covers, shown on hover.
+    ///
+    /// The title pairs a window's percentage with that window's spend, and the
+    /// popover opens on today's. Without saying so the two read as one number
+    /// that disagrees with itself.
+    var menuBarToolTip: String {
+        if let error { return "burn-o-meter: \(error)" }
+        var lines: [String] = []
+        if let quota = primaryQuota, let percent = quota.usedPercent {
+            lines.append("\(Theme.providerLabel(quota.provider)) \(quota.windowTitle): "
+                         + "\(MenuBarTitle.percentText(percent)) used")
+            if let spend = quota.spendLine { lines.append(spend) }
+        }
+        let today = subtotals.map { "\($0.0.prefix)\(Format.money($0.1))" }
+        lines.append("Today: " + (today.isEmpty ? "nothing yet" : today.joined(separator: " · ")))
+        return lines.joined(separator: "\n")
     }
 
     /// The menu bar title.

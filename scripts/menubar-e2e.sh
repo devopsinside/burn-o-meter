@@ -138,6 +138,24 @@ else:
         shown = f"${amount:.0f}" if amount >= 10 else f"${amount:.1f}"
     if f"~{shown}" not in title:
         problems.append(f"menu bar title {title!r} does not show the window's spend ~{shown}")
+    # The popover has to show that same figure beside the same percentage, and
+    # the hover text has to say which figure is which. The bar once read
+    # "28% ~$11" over a popover whose only figure was today's ~$58.17.
+    row = next((q for q in d.get("quotas", []) if q["window"] == "five_hour"), {})
+    line = row.get("spend_line") or ""
+    if not line.startswith(f"~${amount:.2f} · {expected} request"):
+        problems.append(f"the popover's 5-hour row reads {line!r}, not the window's ~${amount:.2f}")
+    tip = d.get("menu_bar_tooltip", "")
+    day = d.get("subtotals", {}).get("api_equivalent")
+    if line not in tip or day is None or f"Today: ~${day:.2f}" not in tip:
+        problems.append(f"the hover text {tip!r} does not name the window's and the day's figures")
+# The popover's "This window" card is the same window: Claude's own, not one
+# inferred from the transcripts, which once read "~13m left" beside "resets in ~7m".
+card = snap.get("current_window") or {}
+if not card.get("reset_reported"):
+    problems.append(f"the current window is not Claude's reported one: {card!r}")
+elif card.get("requests") != spend.get("requests") or abs(card["remaining_seconds"] - 3 * 3600) > 120:
+    problems.append(f"the current window {card!r} is not the window the percentage describes")
 for p in problems:
     print(f"  \033[31m✗\033[0m {p}")
 if problems:

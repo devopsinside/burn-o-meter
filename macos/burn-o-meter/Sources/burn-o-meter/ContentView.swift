@@ -368,6 +368,13 @@ struct ContentView: View {
                 }
             }
             .font(Theme.micro).foregroundStyle(.secondary)
+            // The menu bar's figure, beside the percentage it is paired with there.
+            if let spend = quota.spendLine {
+                Text(spend)
+                    .font(Theme.micro).monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

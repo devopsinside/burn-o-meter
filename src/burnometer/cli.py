@@ -40,7 +40,7 @@ from .report import (
 )
 from .safety import CREDENTIAL_FILENAMES, CREDENTIAL_SUFFIXES, redact_path
 from .scan import reprice, scan
-from .snapshot import _window_already_reset, write_snapshot
+from .snapshot import _window_already_reset, current_window, write_snapshot
 from .store import Store
 
 console = Console()
@@ -568,15 +568,15 @@ def cmd_today(args: argparse.Namespace) -> int:
             # current, and the snapshot drops it for the same reason.
             if not _window_already_reset(r["resets_at"], r["observed_at"])
         ]
+        # The same window the menu bar and the percentage below describe.
+        current = current_window(store, block_report, quota_rows, datetime.now(UTC))
 
     if args.json:
         console.print_json(
             json.dumps(
                 {
                     "today": report_to_dict(by_model),
-                    "current_window": (
-                        block_to_dict(block_report.current) if block_report.current else None
-                    ),
+                    "current_window": block_to_dict(current) if current else None,
                     "quota": [
                         {
                             "provider": r["provider"],
@@ -600,7 +600,6 @@ def cmd_today(args: argparse.Namespace) -> int:
     else:
         console.print("[dim]no usage recorded today[/dim]")
 
-    current = block_report.current
     if current is not None:
         mins = int(current.remaining().total_seconds() // 60)
         ratio = block_report.relative_to_history(current)

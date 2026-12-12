@@ -373,3 +373,92 @@ def test_a_window_with_no_known_start_says_so(store: Store) -> None:
     store.record_quota([_five_hour(resets_in_minutes=None)])
     quota = build_snapshot(store)["quotas"][0]
     assert "spend" in quota and quota["spend"] is None
+
+
+def test_the_current_window_is_claudes_own_when_it_reported_one(store: Store) -> None:
+    """The popover once showed "~13m left" for the window inferred from the
+    transcripts beside "resets in ~7m" for Claude's own, and the two counted
+    different requests. While Claude's window is open, it is the window: same
+    start, same reset, same requests and the same spend as beside the percentage.
+    """
+    store.upsert_events(
+        [
+            # Opens the inferred window 130 minutes ago - ten minutes before
+            # Claude's own, which opened 120 minutes ago (it resets in 180).
+            _ev("before", cost=300.0, basis=CostBasis.API_EQUIVALENT, minutes=130),
+            _ev("in-1", cost=20.0, basis=CostBasis.API_EQUIVALENT, minutes=100),
+            _ev("in-2", cost=5.0, basis=CostBasis.API_EQUIVALENT, minutes=10),
+        ]
+    )
+    store.record_quota([_five_hour(resets_in_minutes=180)])
+    snap = build_snapshot(store, now=NOW)
+    window = snap["current_window"]
+    spend = next(q for q in snap["quotas"] if q["window"] == "five_hour")["spend"]
+
+    assert window["reset_reported"] is True
+    assert datetime.fromisoformat(window["start"]) == datetime.fromisoformat(spend["since"])
+    assert datetime.fromisoformat(window["expires_at"]) == pytest.approx(
+        NOW + timedelta(minutes=180), abs=timedelta(seconds=1)
+    )
+    assert window["remaining_seconds"] == pytest.approx(180 * 60, abs=2)
+    assert window["requests"] == spend["requests"] == 2
+    assert window["cost_usd"] == spend["subtotals"]["api_equivalent"] == 25.0
+
+
+def test_no_usage_in_claudes_open_window_means_no_current_window(store: Store) -> None:
+    """The inferred window would still look open here, but Claude has already
+    reset it - showing it would describe a window that no longer exists."""
+    store.upsert_events([_ev("before", cost=300.0, basis=CostBasis.API_EQUIVALENT, minutes=130)])
+    store.record_quota([_five_hour(resets_in_minutes=180)])
+    assert build_snapshot(store, now=NOW)["current_window"] is None
+
+
+def test_without_a_reported_reset_the_window_is_inferred(store: Store) -> None:
+    store.upsert_events(
+        [
+            _ev("w1", cost=4.0, basis=CostBasis.API_EQUIVALENT, minutes=90),
+            _ev("w2", cost=1.0, basis=CostBasis.API_EQUIVALENT, minutes=2),
+        ]
+    )
+    store.record_quota([_five_hour(resets_in_minutes=None)])
+    window = build_snapshot(store)["current_window"]
+    assert window["reset_reported"] is False
+    assert window["requests"] == 2
+    assert datetime.fromisoformat(window["start"]) == pytest.approx(
+        NOW - timedelta(minutes=90), abs=timedelta(seconds=1)
+    )
+
+
+def test_a_reported_window_is_not_compared_with_the_window_it_replaces(store: Store) -> None:
+    """The inferred window overlaps Claude's; counting it as history would put
+    the window's own usage into the median it is measured against."""
+    day = 60 * 24
+    store.upsert_events(
+        [
+            _ev("past-1", cost=10.0, basis=CostBasis.API_EQUIVALENT, minutes=3 * day),
+            _ev("past-2", cost=10.0, basis=CostBasis.API_EQUIVALENT, minutes=2 * day),
+            _ev("past-3", cost=40.0, basis=CostBasis.API_EQUIVALENT, minutes=1 * day),
+            _ev("before", cost=300.0, basis=CostBasis.API_EQUIVALENT, minutes=130),
+            _ev("in", cost=5.0, basis=CostBasis.API_EQUIVALENT, minutes=10),
+        ]
+    )
+    store.record_quota([_five_hour(resets_in_minutes=180)])
+    # Median of the three past windows is $10. With the overlapping $305 window
+    # counted it would be $40, and the ratio 0.125.
+    assert build_snapshot(store, now=NOW)["current_window"]["relative_to_median"] == 0.5
+
+
+def test_sparkline_has_one_entry_per_day_and_never_a_false_zero(store: Store) -> None:
+    """A day with any unpriced usage was listed twice, once at $0."""
+    day = 60 * 24
+    store.upsert_events(
+        [
+            _ev("priced", cost=3.0, basis=CostBasis.API_EQUIVALENT, minutes=2 * day),
+            _ev("mixed", model="mystery", cost=None, basis=CostBasis.UNPRICED, minutes=2 * day),
+            _ev("only", model="mystery", cost=None, basis=CostBasis.UNPRICED, minutes=1 * day),
+        ]
+    )
+    sparkline = build_snapshot(store, now=NOW)["sparkline"]
+    days = [row["day"] for row in sparkline]
+    assert len(days) == len(set(days)) == 2
+    assert [row["cost_usd"] for row in sparkline] == [3.0, None]

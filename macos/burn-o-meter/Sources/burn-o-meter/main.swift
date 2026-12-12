@@ -184,6 +184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func renderTitle() {
         setTitle(model.snapshot.menuBarTitle(style: Preferences.menuBarStyle),
                  percent: model.snapshot.primaryQuota?.usedPercent)
+        let tip = model.snapshot.menuBarToolTip
+        if statusItem.button?.toolTip != tip { statusItem.button?.toolTip = tip }
     }
 
     /// Is the item where it can be seen? Only observed and logged, for
@@ -675,6 +677,7 @@ func dumpSnapshotAndExit() -> Never {
     let snapshot = SnapshotFile.load()
     var payload: [String: Any] = [
         "menu_bar_title": snapshot.menuBarTitle,
+        "menu_bar_tooltip": snapshot.menuBarToolTip,
         "stale": snapshot.isStale,
         "subtotals": snapshot.subtotals.reduce(into: [String: Double]()) { $0[$1.0.rawValue] = $1.1 },
         "rows": snapshot.todayRows.map { row in
@@ -695,6 +698,7 @@ func dumpSnapshotAndExit() -> Never {
                 "window": quota.window,
                 "used_percent": quota.usedPercent as Any,
                 "exact": quota.isExact,
+                "spend_line": quota.spendLine as Any,
             ] as [String: Any]
         },
         "unpriced_models": snapshot.unpricedModels,

@@ -12,6 +12,19 @@ without provenance is the thing this project exists to avoid.
 
 ### Fixed
 
+- **The menu bar's figure could not be found in the popover.** The bar pairs the
+  five-hour percentage with that window's spend (`28% ~$11`), while the popover
+  opens on today's total (`~$58.17`), and the window's figure appeared nowhere in
+  it. Each rate-limit row now shows what this Mac spent inside that window, and
+  hovering over the menu bar says what each figure covers.
+- **"This window" counted a different window from Claude's.** The popover card
+  and the `current 5h window` line of `burn-o-meter today` used a window inferred
+  from the transcripts, which can open minutes away from Claude's own: it read
+  `~13m left` beside `resets in ~7m`, over different requests. While Claude has
+  reported its five-hour window, both use that window exactly.
+- **The snapshot's `sparkline` listed a day twice** when the day had any unpriced
+  usage, the second time at `$0`. It now has one entry per day, and a day with
+  nothing priced is `null`, never `0`.
 - **`macos/make-app.sh --install` left the menu bar empty after an upgrade.** It
   quit the running app to replace it and never started the new one, so the icon
   stayed gone until the next login. A copy that was running is now restarted.

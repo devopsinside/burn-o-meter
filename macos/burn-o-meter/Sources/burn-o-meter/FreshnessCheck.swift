@@ -111,6 +111,41 @@ enum FreshnessCheck {
               noQuota.menuBarTitle(style: .full) == "$4.50",
               "title was \"\(noQuota.menuBarTitle(style: .full))\"")
 
+        // The popover has to show the menu bar's figure somewhere. It showed only
+        // the day's: "28% ~$11" in the bar, "~$58.17" on opening, and no $11.
+        print("menu bar spend, traced in the popover")
+        check("the window's row carries the menu bar's figure",
+              straddling.quotas[0].spendLine == "~$31.66 · 106 requests from this Mac in this window",
+              "row was \"\(straddling.quotas[0].spendLine ?? "nil")\"")
+        check("the hover text names what each figure covers",
+              straddling.menuBarToolTip == "Claude 5-hour window: 76% used\n"
+                  + "~$31.66 · 106 requests from this Mac in this window\n"
+                  + "Today: ~$2.88",
+              "tooltip was \"\(straddling.menuBarToolTip)\"")
+        var twoBases = straddling
+        twoBases.quotas[0].spend = WindowSpend(
+            requests: 1, subtotalsByBasis: ["api_equivalent": 3, "api_billed": 2])
+        check("two bases stay two figures, never a sum",
+              twoBases.quotas[0].spendLine
+                  == "~$3.00 · $2.00 · 1 request from this Mac in this window",
+              "row was \"\(twoBases.quotas[0].spendLine ?? "nil")\"")
+        var unpricedOnly = straddling
+        unpricedOnly.quotas[0].spend = WindowSpend(requests: 4, subtotalsByBasis: [:])
+        check("unpriced usage is not shown as $0",
+              unpricedOnly.quotas[0].spendLine
+                  == "4 requests from this Mac in this window, no published rate",
+              "row was \"\(unpricedOnly.quotas[0].spendLine ?? "nil")\"")
+        var idle = straddling
+        idle.quotas[0].spend = WindowSpend(requests: 0, subtotalsByBasis: [:])
+        check("a window used only elsewhere says so",
+              idle.quotas[0].spendLine == "nothing from this Mac in this window",
+              "row was \"\(idle.quotas[0].spendLine ?? "nil")\"")
+        check("no row text when the start is unknown or the engine is older",
+              unknownStart.quotas[0].spendLine == nil && olderEngine.quotas[0].spendLine == nil)
+        check("without a percentage, the hover text is the day's",
+              noQuota.menuBarToolTip == "Today: $4.50",
+              "tooltip was \"\(noQuota.menuBarToolTip)\"")
+
         // A payload with no observed_at at all still has to work, or an older
         // engine writing an older schema would show no quota rather than a lagging
         // one.

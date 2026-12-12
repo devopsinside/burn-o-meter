@@ -219,7 +219,7 @@ enum LayoutCheck {
             let percent: Double = Double((i * 13) % 100)
             let minutes: Int = [300, 10080, 43200][i % 3]
             let observed: Date = Date().addingTimeInterval(-Double(60 * i))
-            return Quota(
+            var quota = Quota(
                 provider: isClaude ? "claude" : "codex",
                 window: "window_\(i)",
                 usedPercent: percent,
@@ -230,6 +230,12 @@ enum LayoutCheck {
                 observedAt: observed,
                 reportedAgeSeconds: 60 * i
             )
+            // The widest the window's spend line gets: both bases, five digits.
+            quota.reportsSpend = true
+            quota.spend = WindowSpend(
+                requests: 12_345, subtotalsByBasis: ["api_equivalent": 1234.56, "api_billed": 99.99]
+            )
+            return quota
         }
         s.currentWindow = UsageWindow(
             requests: 128, costUSD: 35.27, basis: .apiEquivalent,

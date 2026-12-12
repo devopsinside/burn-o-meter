@@ -20,7 +20,7 @@ Dropping it would understate; pricing it at zero would claim it was free.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
 from .clock import LOCAL_DAY_SQL, LOCAL_HOUR_SQL, local_label
@@ -315,8 +315,19 @@ class BlockReport:
 
         Returns the ratio to the median completed block's cost, or ``None`` when
         there is not enough history to say anything.
+
+        Any block that overlaps this one is left out, not just this one: a window
+        built from a reset the service reported (see :func:`reported_window`) is
+        not one of these blocks, and the inferred block it replaces covers much of
+        the same usage. Comparing the window against itself would pull the ratio
+        towards 1. Inferred blocks never overlap each other, so for them this is
+        the same as leaving out the block itself.
         """
-        past = [b.cost_usd for b in self.blocks if b is not block and b.cost_usd]
+        past = [
+            b.cost_usd
+            for b in self.blocks
+            if b.cost_usd and not (b.end >= block.start and b.start < block.expires_at)
+        ]
         if len(past) < 3 or not block.cost_usd:
             return None
         past.sort()
@@ -330,6 +341,7 @@ def blocks(
     provider: str = "claude_code",
     window_hours: int = 5,
     since: datetime | None = None,
+    until: datetime | None = None,
 ) -> BlockReport:
     """Group events into rolling windows.
 
@@ -342,6 +354,9 @@ def blocks(
     if since is not None:
         where.append("ts >= ?")
         params.append(_iso(since))
+    if until is not None:
+        where.append("ts < ?")
+        params.append(_iso(until))
 
     sql = (
         "SELECT ts, cost_usd, cost_basis, input_tokens, output_tokens, reasoning_tokens, "
@@ -399,6 +414,40 @@ def blocks(
 
     flush()
     return BlockReport(blocks=out, window_hours=window_hours)
+
+
+def reported_window(
+    store: Store,
+    resets_at: datetime,
+    *,
+    now: datetime,
+    provider: str = "claude_code",
+    window_hours: int = 5,
+) -> Block | None:
+    """The usage inside a window whose reset the service itself reported.
+
+    :func:`blocks` has to infer where a window opened: at the first request after
+    an idle gap. The service's window is the one its percentage describes, and the
+    two can sit minutes apart - the popover once showed "~13m left" for the
+    inferred window beside "resets in ~7m" for Claude's own, and counted different
+    requests. When the reset is known the window is known exactly, so this is the
+    one to report.
+
+    Returns None when ``now`` is outside the window, or when nothing on this
+    machine used it.
+    """
+    start = resets_at - timedelta(hours=window_hours)
+    if not start <= now < resets_at:
+        return None
+    found = blocks(
+        store, provider=provider, window_hours=window_hours, since=start, until=now
+    ).blocks
+    if not found:
+        return None
+    # Every request here falls within one window length of the first, so
+    # blocks() cannot split them: there is exactly one. Its start moves back to
+    # the window's own opening, which also puts its expiry on the reported reset.
+    return replace(found[0], start=start)
 
 
 def latest_quotas(store: Store, provider: str) -> Sequence[object]:

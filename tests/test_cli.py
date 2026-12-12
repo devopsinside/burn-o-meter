@@ -225,6 +225,61 @@ def test_today_shows_claudes_own_percentage_with_its_age(
     assert "97%" not in out
 
 
+def test_today_counts_the_window_its_percentage_describes(
+    burn_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`today` printed the window inferred from the transcripts ("~2h50m left",
+    every request since the first one) above Claude's own reading of the same
+    window ("resets in ~2h59m"). Both lines now describe Claude's window."""
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    from burnometer.models import CostBasis, QuotaSnapshot, QuotaSource, TokenCounts, UsageEvent
+    from burnometer.store import Store
+
+    now = datetime.now(UTC)
+
+    def event(key: str, minutes: int, cost: float) -> UsageEvent:
+        return UsageEvent(
+            event_key=key,
+            provider="claude_code",
+            model="claude-opus-5",
+            ts=now - timedelta(minutes=minutes),
+            tokens=TokenCounts(input=100, output=200),
+            project="demo",
+            cost_usd=cost,
+            cost_basis=CostBasis.API_EQUIVALENT,
+            price_source="test",
+        )
+
+    burn_home.mkdir()
+    with Store.open(burn_home / "burn.db") as store:
+        store.upsert_events([event("before", 130, 300.0), event("in", 10, 5.0)])
+        store.record_quota(
+            [
+                QuotaSnapshot(
+                    provider="claude",
+                    window_name="five_hour",
+                    used_percent=28,
+                    observed_at=now - timedelta(minutes=1),
+                    source=QuotaSource.EXACT,
+                    window_minutes=300,
+                    resets_at=now + timedelta(hours=3),
+                )
+            ]
+        )
+    capsys.readouterr()
+    assert main(["today"]) == 0
+    out = flat(capsys.readouterr().out)
+    assert "current 5h window ~$5.00 over 1 request · ~2h59m left" in out
+    assert "resets in ~2h59m" in out
+
+    assert main(["today", "--json"]) == 0
+    window = json.loads(capsys.readouterr().out)["current_window"]
+    assert window["requests"] == 1
+    assert window["cost_usd"] == 5.0
+
+
 def test_bad_since_value_is_reported_clearly(burn_home: Path) -> None:
     _seed(burn_home)
     with pytest.raises(ValueError, match="cannot read"):
