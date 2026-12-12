@@ -10,6 +10,12 @@ class BurnOMeter < Formula
   url "https://github.com/devopsinside/burn-o-meter/archive/refs/tags/v0.6.10.tar.gz"
   sha256 "d7ff919de99a1597db90583cdef871daa74543cf8af0b6a4778ffafedb7e62f5"
 
+  bottle do
+    root_url "https://github.com/devopsinside/burn-o-meter/releases/download/v0.6.10"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:   "16c0409b91f40424bd2f4dfc5a1d965d171a8dc2dbb3518118948332f2679239"
+    sha256 cellar: :any_skip_relocation, arm64_sequoia: "8b266c1244679cafcbba3407980aafe5fe75def133903a8aa9850f0e6a8c0627"
+  end
+
   license "MIT"
 
   depends_on "python@3.14"
