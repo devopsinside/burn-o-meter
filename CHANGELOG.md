@@ -17,6 +17,12 @@ without provenance is the thing this project exists to avoid.
   opens on today's total (`~$58.17`), and the window's figure appeared nowhere in
   it. Each rate-limit row now shows what this Mac spent inside that window, and
   hovering over the menu bar says what each figure covers.
+- **Between five-hour windows the menu bar showed the weekly limit unlabelled.**
+  At 02:43, with no window open, it read `42% ~$123`: the weekly percentage and
+  a week's spend, looking like the five-hour figure, above a popover saying
+  nothing had been used that day. A window longer than five hours is now
+  labelled (`7d 42%`), and the compact style leaves its spend out to stay within
+  its width; the week's spend is in the popover and the hover text.
 - **"This window" counted a different window from Claude's.** The popover card
   and the `current 5h window` line of `burn-o-meter today` used a window inferred
   from the transcripts, which can open minutes away from Claude's own: it read

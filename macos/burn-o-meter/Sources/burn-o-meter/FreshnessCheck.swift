@@ -111,6 +111,40 @@ enum FreshnessCheck {
               noQuota.menuBarTitle(style: .full) == "$4.50",
               "title was \"\(noQuota.menuBarTitle(style: .full))\"")
 
+        // Between five-hour windows the bar falls back to the weekly one, and must
+        // say so: unmarked, "42% ~$123" read as the five-hour figure beside a huge
+        // spend, at 02:43 with nothing used that day.
+        print("menu bar names a window longer than five hours")
+        var weekly = Snapshot()
+        var week = Quota(
+            provider: "claude", window: "seven_day", usedPercent: 42, windowMinutes: 10080,
+            resetsAt: nil, planType: nil, isExact: true,
+            observedAt: Date().addingTimeInterval(-900), reportedAgeSeconds: nil
+        )
+        week.reportsSpend = true
+        week.spend = WindowSpend(requests: 954, subtotalsByBasis: ["api_equivalent": 122.81])
+        weekly.quotas = [week]
+        check("the weekly reading is labelled, and compact drops its spend for width",
+              weekly.menuBarTitle(style: .full) == "7d 42%  ~$123"
+                  && weekly.menuBarTitle(style: .compact) == "7d 42%"
+                  && weekly.menuBarTitle(style: .oneNumber) == "7d 42%",
+              "titles were \"\(weekly.menuBarTitle(style: .full))\", "
+                  + "\"\(weekly.menuBarTitle(style: .compact))\", "
+                  + "\"\(weekly.menuBarTitle(style: .oneNumber))\"")
+        check("the five-hour reading stays unlabelled",
+              straddling.menuBarTitle(style: .compact) == "76% ~$32")
+        var weeklyAtLimit = weekly
+        weeklyAtLimit.quotas[0] = Quota(
+            provider: "claude", window: "seven_day", usedPercent: 97, windowMinutes: 10080,
+            resetsAt: nil, planType: nil, isExact: true,
+            observedAt: Date(), reportedAgeSeconds: nil
+        )
+        let tagged = weeklyAtLimit.menuBarTitle(style: .compact)
+        check("the label is not coloured with the reading",
+              MenuBarTitle.warningRange(in: tagged, percent: 97, warn: true)
+                  == NSRange(location: 3, length: 3) && tagged == "7d 97%",
+              "title \"\(tagged)\"")
+
         // The popover has to show the menu bar's figure somewhere. It showed only
         // the day's: "28% ~$11" in the bar, "~$58.17" on opening, and no $11.
         print("menu bar spend, traced in the popover")

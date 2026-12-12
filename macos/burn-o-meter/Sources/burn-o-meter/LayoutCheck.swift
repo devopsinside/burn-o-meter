@@ -142,13 +142,28 @@ enum LayoutCheck {
             print("  ✗ glyph ink could not be measured")
         }
 
+        // The weekly fallback carries a "7d" label, so it is measured as well, and
+        // each style is held to whichever of the two is wider.
+        var weekly = sample
+        var week = Quota(
+            provider: "claude", window: "seven_day", usedPercent: 100,
+            windowMinutes: 10080, resetsAt: Date(), planType: "max20",
+            isExact: true, observedAt: Date().addingTimeInterval(-60),
+            reportedAgeSeconds: 60
+        )
+        week.reportsSpend = true
+        week.spend = WindowSpend(requests: 9_999, subtotalsByBasis: ["api_equivalent": 99.99])
+        weekly.quotas = [week]
+
         var widths: [MenuBarStyle: CGFloat] = [:]
         for style in MenuBarStyle.allCases {
-            let title = sample.menuBarTitle(style: style)
-            let text = (title as NSString).size(withAttributes: [.font: font]).width
-            let w = glyph + text
-            widths[style] = w
-            print("  menu bar \(style.rawValue): \"\(title)\" \(Int(w))pt")
+            for (label, snapshot) in [("", sample), (" (weekly)", weekly)] {
+                let title = snapshot.menuBarTitle(style: style)
+                let text = (title as NSString).size(withAttributes: [.font: font]).width
+                let w = glyph + text
+                widths[style] = max(widths[style] ?? 0, w)
+                print("  menu bar \(style.rawValue)\(label): \"\(title)\" \(Int(w))pt")
+            }
         }
         // A notched 13" laptop leaves very little once the system's own items are
         // placed. The default must be modest, not merely smaller than the maximum.

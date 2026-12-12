@@ -96,8 +96,9 @@ Usage by model
 
 The menu bar shows the number that matters at a glance; the popover has the rest.
 Beside a rate-limit percentage, the spend is for that same window — `76%  ~$31.66`
-is the five-hour window, not the day — and without one it is today's spend. The
-popover shows that figure again under the window's percentage, opens on today's
+is the five-hour window, not the day — and without one it is today's spend. Between
+five-hour windows the weekly limit is shown instead, labelled `7d 42%`. The popover
+shows the menu bar's figure again under the window's percentage, opens on today's
 total, and hovering over the menu bar says which is which.
 Every figure carries its provenance — `~` means API-equivalent rather than billed,
 `exact` means the provider reported it, and a model with no known price shows `—`

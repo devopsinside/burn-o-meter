@@ -219,6 +219,19 @@ struct Quota: Identifiable {
         }
     }
 
+    /// The window's name in the menu bar, for any window longer than five hours.
+    ///
+    /// The bar shows the five-hour window whenever one is open, and nothing marks
+    /// it. Between windows it falls back to the weekly one, and unmarked that read
+    /// as the five-hour figure: "42% ~$123" at 02:43, a week's spend, above a
+    /// popover saying nothing had been used today. "7d" is what Claude Code's own
+    /// status line calls it.
+    var menuBarTag: String? {
+        guard windowMinutes > 300 else { return nil }
+        if windowMinutes >= 1440 { return "\(Int((Double(windowMinutes) / 1440).rounded()))d" }
+        return "\(windowMinutes / 60)h"
+    }
+
     /// Ordering for display: the window most likely to interrupt work first.
     var priority: Int {
         switch (provider, window) {
@@ -374,7 +387,8 @@ struct Snapshot {
         if style == .minimal { return "" }
 
         if let quota = primaryQuota, let percent = quota.usedPercent {
-            let pct = MenuBarTitle.percentText(percent)
+            let reading = MenuBarTitle.percentText(percent)
+            let pct = quota.menuBarTag.map { "\($0) \(reading)" } ?? reading
             // The figure beside a percentage covers the same window. Two numbers
             // side by side read as one statement, and pairing the five-hour
             // window with today's spend made it false whenever the window began
@@ -393,6 +407,11 @@ struct Snapshot {
                 // the sigils did not. The wider gap is also narrower than " · ".
                 return onSubscription ? "\(pct)  \(spend)" : "\(spend)  \(pct)"
             case .compact:
+                // A labelled window leaves no room for a spend within the compact
+                // style's width ("7d 100% ~$100" is 128pt against 120pt), so it
+                // shows one number, as `.oneNumber` would. Between five-hour windows
+                // nothing is being used, and the week's spend is in the popover.
+                if quota.menuBarTag != nil { return onSubscription ? pct : spend }
                 // Cents in a menu bar are noise: nobody acts on the difference
                 // between $47.97 and $48, and the two characters cost real width.
                 let tight = "\(first.0.prefix)\(Format.moneyTight(first.1))"

@@ -180,6 +180,26 @@ PY
   unset HOME
 done
 
+# Between five-hour windows: Claude Code's idle sessions keep reporting the weekly
+# limit, and no five-hour window is open. The bar falls back to the weekly reading
+# and has to say so - unmarked, "42% ~$123" read as the five-hour figure.
+printf '\n\033[1mbetween five-hour windows\033[0m\n'
+H="$TMP/weekly-only"
+mkdir -p "$H/.claude/projects"
+export HOME="$H" BURNOMETER_HOME="$H/.burn-o-meter" CLAUDE_CONFIG_DIR="$H/.claude" TZ=Asia/Kolkata
+reset=$(( $(date +%s) + 4 * 86400 ))
+printf '{"cwd":"/x","rate_limits":{"seven_day":{"used_percentage":42,"resets_at":%s}}}' "$reset" \
+  | "$ENGINE" statusline >/dev/null
+"$ENGINE" scan --quiet >/dev/null 2>&1 || bad "engine scan failed"
+for pair in "compact|7d 42%" "oneNumber|7d 42%"; do
+  style="${pair%%|*}" want="${pair#*|}"
+  title=$(perl -e 'alarm 30; exec @ARGV' "$APP" --dump -menuBarStyle "$style" 2>/dev/null \
+          | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["menu_bar_title"])')
+  [ "$title" = "$want" ] && ok "menu bar ($style) would show: $title" \
+                         || bad "menu bar ($style) shows '$title', expected '$want'"
+done
+unset HOME
+
 printf '\n'
 if [ "$fail" -eq 0 ]; then printf '\033[32mmenu bar end to end: all zones pass\033[0m\n'; else printf '\033[31m%s failure(s)\033[0m\n' "$fail"; fi
 exit "$fail"
